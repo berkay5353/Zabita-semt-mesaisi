@@ -182,7 +182,7 @@
     <div class="drawer-grid">
       <button type="button" data-nav="map">Harita (39)</button>
       <button type="button" data-nav="station">Karakolum</button>
-      <button type="button" data-nav="tasks">Görevler</button>
+      <button type="button" data-nav="tasks">Görevler (8)</button>
       <button type="button" data-nav="mini">Simitçi Kovala</button>
       <button type="button" id="btn-shop">Mağaza</button>
       <button type="button" id="btn-rules">Mevzuat</button>
@@ -401,7 +401,7 @@
       let save = {
         noAds: false, budget: 0, honest: 100, bestByDist: {},
         station: { kat:0, arac:0, ekip:0, pazar:0, kule:0 },
-        tasks: { decided:0, fines:0, bribesRejected:0, chestClaimed:false }
+        tasks: { decided:0, fines:0, bribesRejected:0, approvals:0, warnings:0, combos3:0, miniCatches:0, stationUpgrades:0, chestClaimed:false }
       };
       try {
         const raw = JSON.parse(localStorage.getItem("zabita_v7_save") || "null");
@@ -573,6 +573,8 @@
         const c = st.queue[st.idx];
         const ok = act === c.exp;
         save.tasks.decided += 1;
+        if (act === "approve") save.tasks.approvals += 1;
+        if (act === "warn") save.tasks.warnings += 1;
         if (act === "fine") {
           st.fines += c.fine;
           save.budget += Math.round(c.fine * 0.1);
@@ -583,7 +585,7 @@
         if (ok) {
           st.combo += 1;
           let gain = 100, bonusTxt = "";
-          if (st.combo % 3 === 0) { gain += 50; save.budget += 100; bonusTxt = " (3 doğru üst üste: +100 ₺ prim!)"; }
+          if (st.combo % 3 === 0) { gain += 50; save.budget += 100; save.tasks.combos3 += 1; bonusTxt = " (3 doğru üst üste: +100 ₺ prim!)"; }
           st.score += gain; save.budget += 40;
           if (!st.free) st.time += 4;
           playBeep(true);
@@ -688,7 +690,7 @@
           b.onclick = () => {
             const it = STATION_ITEMS.find(x => x.id === b.dataset.buy);
             const lv = save.station[it.id] || 0, cost = it.cost + lv * 300;
-            if (save.budget >= cost) { save.budget -= cost; save.station[it.id] = lv + 1; playCashSound(); persist(); renderStation(); }
+            if (save.budget >= cost) { save.budget -= cost; save.station[it.id] = lv + 1; save.tasks.stationUpgrades = (save.tasks.stationUpgrades || 0) + 1; playCashSound(); persist(); renderStation(); }
           };
         });
       }
@@ -696,17 +698,27 @@
       function renderTasks() {
         const t = save.tasks;
         const rows = [
-          { label:"5 dosya karara bağla", cur:t.decided, goal:5 },
-          { label:"2 idari ceza kes", cur:t.fines, goal:2 },
-          { label:"1 rüşvet teklifini reddet", cur:t.bribesRejected, goal:1 }
+          { label:"10 dosya karara bağla", cur:t.decided || 0, goal:10 },
+          { label:"5 idari ceza kes", cur:t.fines || 0, goal:5 },
+          { label:"3 onay tutanağı ver", cur:t.approvals || 0, goal:3 },
+          { label:"2 uyarı tutanağı düzenle", cur:t.warnings || 0, goal:2 },
+          { label:"2 rüşvet teklifini reddet", cur:t.bribesRejected || 0, goal:2 },
+          { label:"2 kez 3'lü doğru serisi yap", cur:t.combos3 || 0, goal:2 },
+          { label:"Karakolum'da 1 yükseltme yap", cur:t.stationUpgrades || 0, goal:1 },
+          { label:"Simitçiyi 1 kez yakala", cur:t.miniCatches || 0, goal:1 }
         ];
-        $("tasks-list").innerHTML = rows.map(r => `<div class="list-row"><span>${r.label}</span><strong style="color:var(--accent);" class="tabular">${Math.min(r.cur, r.goal)}/${r.goal}</strong></div>`).join("");
-        const done = rows.every(r => r.cur >= r.goal);
+        const doneCount = rows.filter(r => r.cur >= r.goal).length;
+        $("tasks-list").innerHTML =
+          `<div class="list-row"><span>Tamamlanan Görev</span><strong style="color:var(--ok);" class="tabular">${doneCount}/${rows.length}</strong></div>` +
+          rows.map(r => {
+            const ok = r.cur >= r.goal;
+            return `<div class="list-row"><span>${r.label}</span><strong style="color:${ok ? 'var(--ok)' : 'var(--accent)'};" class="tabular">${Math.min(r.cur, r.goal)}/${r.goal}</strong></div>`;
+          }).join("");
+        const done = doneCount === rows.length;
         $("btn-chest").disabled = !done || t.chestClaimed;
-        $("btn-chest").textContent = t.chestClaimed ? "Ödül Alındı" : "Ödül Sandığını Aç (+500 ₺)";
+        $("btn-chest").textContent = t.chestClaimed ? "Ödül Alındı" : "Ödül Sandığını Aç (+1.500 ₺)";
       }
 
-      // 30 sn Simitçi Kovala (Gün batımı + İstanbul silueti + çift zıplama)
       let miniOn = false;
       function startMini() {
         if (miniOn) return;
@@ -734,7 +746,6 @@
           const sky = ctx.createLinearGradient(0, 0, 0, 200);
           sky.addColorStop(0, "#1e1b4b"); sky.addColorStop(0.55, "#c2410c"); sky.addColorStop(1, "#f59e0b");
           ctx.fillStyle = sky; ctx.fillRect(0, 0, 520, 200);
-          // İstanbul silueti
           ctx.fillStyle = "rgba(15,23,42,0.55)";
           for (let i = 0; i < 12; i++) {
             const bx = ((i * 68 - now * 0.03 * speed) % 620 + 620) % 620 - 80;
@@ -745,13 +756,10 @@
           ctx.fillStyle = "#1e293b"; ctx.fillRect(0, 200, 520, 40);
           vy += 0.65; py += vy;
           if (py >= 196) { py = 196; vy = 0; jumps = 0; }
-          // Zabıta
           ctx.fillStyle = "#1d4ed8"; ctx.beginPath(); ctx.roundRect(74, py - 32, 18, 26, 5); ctx.fill();
           ctx.fillStyle = "#eab308"; ctx.beginPath(); ctx.arc(83, py - 39, 7, 0, 7); ctx.fill();
-          // Simitçi
           const vendorX = 360 + (progress / 100) * 80;
           ctx.fillStyle = "#b91c1c"; ctx.beginPath(); ctx.roundRect(vendorX, 168, 42, 26, 5); ctx.fill();
-          // Engeller
           obstacles.forEach(o => {
             o.x -= speed;
             ctx.fillStyle = o.kind === "kutu" ? "#92400e" : o.kind === "bariyer" ? "#eab308" : "#cbd5e1";
@@ -760,7 +768,6 @@
               o.hit = true; progress = Math.max(0, progress - 12); combo = 0; playBeep(false);
             }
           });
-          // Simitler
           items.forEach(it => {
             it.x -= speed;
             ctx.strokeStyle = it.gold ? "#fde047" : "#d97706";
@@ -777,7 +784,7 @@
           $("mini-status").textContent = `${left.toFixed(1)}s · %${Math.round(progress)}`;
           if (progress >= 100) {
             result = "Yakaladın! +500 Puan ve +2.000 ₺ Karakola!";
-            save.budget += 2000; st.score += 500; rainCash(); playCashSound(); persist();
+            save.budget += 2000; st.score += 500; save.tasks.miniCatches = (save.tasks.miniCatches || 0) + 1; rainCash(); playCashSound(); persist();
           } else if (left <= 0) {
             result = "Süre doldu! Simitçi kaçtı.";
           }
@@ -808,7 +815,7 @@
       $("btn-plus-life").onclick = () => { if (st.running) openAd("life"); };
       $("btn-bribe-reject").onclick = () => { save.honest = Math.min(100, save.honest + 5); save.tasks.bribesRejected += 1; persist(); updateHud(); $("bribe-box").classList.remove("show"); playBeep(true); };
       $("btn-bribe-accept").onclick = () => { save.budget += 400; save.honest = Math.max(0, save.honest - 15); persist(); updateHud(); $("bribe-box").classList.remove("show"); playCashSound(); };
-      $("btn-chest").onclick = () => { save.budget += 500; save.tasks.chestClaimed = true; persist(); rainCash(); playCashSound(); renderTasks(); };
+      $("btn-chest").onclick = () => { save.budget += 1500; save.tasks.chestClaimed = true; persist(); rainCash(); playCashSound(); renderTasks(); };
       $("btn-mini-start").onclick = startMini;
       $("btn-rep-back").onclick = () => showView("map");
       $("btn-rules").onclick = () => { $("drawer").classList.remove("open"); $("m-rules").classList.add("open"); };
